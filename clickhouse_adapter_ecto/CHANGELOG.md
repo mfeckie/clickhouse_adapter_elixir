@@ -6,6 +6,14 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 From 1.0.0, a release with breaking changes bumps the major version, and
 those changes are listed under "Breaking changes".
 
+## Unreleased
+
+### Bug fixes
+
+- Joins work on Ecto 3.15. Ecto 3.15.0 changed `JoinExpr.on` from a
+  `QueryExpr` to a `BooleanExpr`, so every query with a join raised
+  `FunctionClauseError` in `Expression.join_expr/3`.
+
 ## 1.0.0 - 2026-10-13
 
 ### Breaking changes
