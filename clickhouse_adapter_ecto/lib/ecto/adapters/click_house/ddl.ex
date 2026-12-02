@@ -161,24 +161,32 @@ defmodule Ecto.Adapters.ClickHouse.DDL do
 
   ## ALIAS columns
 
-  ClickHouse computed/virtual columns (`ALIAS expr`) have an `:alias`
-  option on `add/3`: pass a raw SQL expression string and the column is
-  emitted as `<name> <type> ALIAS <expr>` with no `Nullable(...)`
-  wrapping, regardless of `:null` -- `ALIAS` columns are computed on read
-  from other columns in the row and are never stored/nullable-wrapped the
-  way a plain column is.
+  ClickHouse computed/virtual columns (`ALIAS expr`) are declared with
+  `add/3`'s `:generated` option set to `"ALIAS <expr>"`, where `<expr>` is
+  a raw SQL expression. The column is emitted as `<name> <type> ALIAS
+  <expr>` with no `Nullable(...)` wrapping, regardless of `:null` --
+  `ALIAS` columns are computed on read from other columns in the row and
+  are never stored/nullable-wrapped the way a plain column is.
 
       add(
         :status,
         Ecto.Adapters.ClickHouse.Migration.enum8(pending: 0, active: 1, expired: 2),
-        alias: "multiIf(
+        generated: "ALIAS multiIf(
           (isNotNull(expired_at) AND expired_at < now64(3)) OR end_at < now64(3), 'expired',
           start_at > now64(3), 'pending',
           'active'
         )"
       )
 
-  `:alias` can't be combined with `:default` (ALIAS and DEFAULT are
+  `ALIAS` is the only `:generated` form supported; anything else (e.g.
+  Postgres-style `"ALWAYS AS (...) STORED"`, or ClickHouse's
+  `MATERIALIZED`) raises `ArgumentError`.
+
+  The older `alias: "<expr>"` option still works on ecto_sql 3.14 and
+  earlier, but ecto_sql 3.15 rejects unknown `add/3` options before they
+  reach this adapter, so prefer `:generated`. Passing both raises.
+
+  An ALIAS column can't be combined with `:default` (ALIAS and DEFAULT are
   mutually exclusive ClickHouse column modifiers) or with an explicit
   `null: true` (an ALIAS column is never Nullable, so asking for one is a
   contradiction) -- both raise `ArgumentError` rather than emitting
@@ -302,9 +310,8 @@ defmodule Ecto.Adapters.ClickHouse.DDL do
   defp column_definition!({:add, name, type, opts}) do
     base_type = column_type!(type)
 
-    case Keyword.fetch(opts, :alias) do
+    case alias_expression!(name, opts) do
       {:ok, expr} ->
-        validate_alias_opts!(name, opts, expr)
         [quote_name(name), " ", base_type, " ALIAS ", expr]
 
       :error ->
@@ -336,17 +343,56 @@ defmodule Ecto.Adapters.ClickHouse.DDL do
   # combinations up front with a clear message instead of emitting DDL
   # ClickHouse will reject at CREATE TABLE time with a much less
   # actionable error.
-  defp validate_alias_opts!(name, opts, expr) do
-    unless is_binary(expr) do
-      raise ArgumentError,
-            "the :alias option for column #{inspect(name)} must be a raw SQL expression " <>
-              "string (e.g. alias: \"multiIf(...)\"), got: #{inspect(expr)}"
-    end
+  #
+  # ecto_sql 3.15+ rejects column options outside its own allowlist, so
+  # `alias:` only reaches this adapter on older ecto_sql. `generated:` is on
+  # that allowlist on every version, hence `generated: "ALIAS <expr>"`.
+  defp alias_expression!(name, opts) do
+    case {Keyword.fetch(opts, :alias), Keyword.fetch(opts, :generated)} do
+      {:error, :error} ->
+        :error
 
+      {{:ok, _}, {:ok, _}} ->
+        raise ArgumentError,
+              "column #{inspect(name)} can't combine :alias with :generated -- both declare " <>
+                "an ALIAS expression. Use generated: \"ALIAS <expression>\" alone."
+
+      {{:ok, expr}, :error} ->
+        unless is_binary(expr) do
+          raise ArgumentError,
+                "the :alias option for column #{inspect(name)} must be a raw SQL expression " <>
+                  "string (e.g. alias: \"multiIf(...)\"), got: #{inspect(expr)}"
+        end
+
+        validate_alias_opts!(name, opts, :alias)
+        {:ok, expr}
+
+      {:error, {:ok, generated}} ->
+        expr = generated_alias_expression!(name, generated)
+        validate_alias_opts!(name, opts, :generated)
+        {:ok, expr}
+    end
+  end
+
+  defp generated_alias_expression!(name, generated) do
+    with true <- is_binary(generated),
+         [_, expr] <- Regex.run(~r/\A\s*ALIAS\s+(\S.*?)\s*\z/is, generated) do
+      expr
+    else
+      _ ->
+        raise ArgumentError,
+              "the :generated option for column #{inspect(name)} must be " <>
+                "\"ALIAS <expression>\" (e.g. generated: \"ALIAS multiIf(...)\") -- " <>
+                "ALIAS is the only ClickHouse computed-column kind this adapter supports. " <>
+                "Got: #{inspect(generated)}"
+    end
+  end
+
+  defp validate_alias_opts!(name, opts, option) do
     cond do
       Keyword.has_key?(opts, :default) ->
         raise ArgumentError, "
-        column #{inspect(name)} can't combine :alias with :default -- ALIAS and DEFAULT are
+        column #{inspect(name)} can't combine #{inspect(option)} with :default -- ALIAS and DEFAULT are
         mutually exclusive ClickHouse column modifiers (ALIAS is computed on read and never
         stored, DEFAULT is stored and only computed when no value is supplied on INSERT).
         Pick one.
@@ -354,7 +400,7 @@ defmodule Ecto.Adapters.ClickHouse.DDL do
 
       Keyword.get(opts, :null) == true ->
         raise ArgumentError, "
-        column #{inspect(name)} can't combine :alias with null: true -- ClickHouse ALIAS
+        column #{inspect(name)} can't combine #{inspect(option)} with null: true -- ClickHouse ALIAS
         columns are computed on read and are never Nullable-wrapped, regardless of :null.
         Drop the :null option for this column (or pass null: false if you want to document
         that intent -- it has no effect on the emitted DDL either way).

@@ -48,8 +48,8 @@ defmodule Ecto.Adapters.ClickHouse.AliasColumnTest do
         add(
           :status,
           Migration.enum8(pending: 0, active: 1, expired: 2),
-          alias: """
-          multiIf(
+          generated: """
+          ALIAS multiIf(
             (isNotNull(expired_at) AND (expired_at < now64(3))) OR (end_at < now64(3)), 'expired',
             start_at > now64(3), 'pending',
             'active'

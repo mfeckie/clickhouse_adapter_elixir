@@ -8,6 +8,16 @@ those changes are listed under "Breaking changes".
 
 ## Unreleased
 
+### Added
+
+- ALIAS columns can be declared with `add/3`'s `generated:` option:
+  `generated: "ALIAS <expression>"`. ecto_sql 3.15 raises
+  `unknown option :alias given to add/3` before the adapter sees the
+  column, so `alias:` only works on ecto_sql 3.14 and earlier. `generated:`
+  works on all versions. Migrations that still use `alias:` must switch to
+  `generated:` before upgrading to ecto_sql 3.15. Any `generated:` value
+  that isn't `ALIAS ...` raises, as does passing both options.
+
 ### Bug fixes
 
 - Joins work on Ecto 3.15. Ecto 3.15.0 changed `JoinExpr.on` from a
