@@ -6,7 +6,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 From 1.0.0, a release with breaking changes bumps the major version, and
 those changes are listed under "Breaking changes".
 
-## Unreleased
+## 1.1.0 - 2026-12-02
 
 ### Added
 
