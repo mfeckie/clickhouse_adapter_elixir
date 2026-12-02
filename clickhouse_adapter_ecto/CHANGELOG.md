@@ -6,6 +6,27 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 From 1.0.0, a release with breaking changes bumps the major version, and
 those changes are listed under "Breaking changes".
 
+## 1.1.0 - 2026-12-02
+
+### Added
+
+- ALIAS columns can be declared with `add/3`'s `generated:` option:
+  `generated: "ALIAS <expression>"`. ecto_sql 3.15 raises
+  `unknown option :alias given to add/3` before the adapter sees the
+  column, so `alias:` only works on ecto_sql 3.14 and earlier. `generated:`
+  works on all versions. ecto_sql checks the options only when a migration
+  runs, so migrations that have already run are unaffected. On ecto_sql
+  3.15, switch an `alias:` migration to `generated:` if it will run again,
+  e.g. when building a fresh (test/CI) database or rolling back past it.
+  The generated DDL is identical. Any `generated:` value
+  that isn't `ALIAS ...` raises, as does passing both options.
+
+### Bug fixes
+
+- Joins work on Ecto 3.15. Ecto 3.15.0 changed `JoinExpr.on` from a
+  `QueryExpr` to a `BooleanExpr`, so every query with a join raised
+  `FunctionClauseError` in `Expression.join_expr/3`.
+
 ## 1.0.0 - 2026-10-13
 
 ### Breaking changes

@@ -88,6 +88,77 @@ defmodule Ecto.Adapters.ClickHouse.DDLTest do
     end
   end
 
+  describe "generated: \"ALIAS <expr>\" column DDL emission" do
+    @table %Table{name: :assignments, options: "ENGINE = MergeTree ORDER BY id"}
+
+    test "emits '<name> <type> ALIAS <expr>' with no Nullable(...) wrapping" do
+      commands = [
+        {:add, :id, :id, [primary_key: true]},
+        {:add, :status, Migration.enum8(pending: 0, active: 1, expired: 2),
+         [generated: "ALIAS multiIf(expired_at < now64(3), 'expired', 'active')"]}
+      ]
+
+      [sql] = DDL.execute_ddl({:create, @table, commands})
+
+      assert sql ==
+               "CREATE TABLE \"assignments\" (\"id\" UInt64, \"status\" Enum8('pending' = 0, " <>
+                 "'active' = 1, 'expired' = 2) ALIAS multiIf(expired_at < now64(3), 'expired', " <>
+                 "'active')) ENGINE = MergeTree ORDER BY id"
+    end
+
+    test "accepts a lowercase keyword and surrounding whitespace, as heredocs produce" do
+      commands = [{:add, :status, :string, [generated: "\n  alias\n  'active'\n"]}]
+
+      [sql] = DDL.execute_ddl({:create, @table, commands})
+
+      assert sql ==
+               "CREATE TABLE \"assignments\" (\"status\" String ALIAS 'active') " <>
+                 "ENGINE = MergeTree ORDER BY id"
+    end
+
+    test "raises ArgumentError for a generated value that isn't an ALIAS expression" do
+      for generated <- ["ALWAYS AS (x + 1) STORED", "MATERIALIZED x + 1", "ALIAS", "ALIASx"] do
+        commands = [{:add, :status, :string, [generated: generated]}]
+
+        assert_raise ArgumentError, ~r/:generated .* must be "ALIAS <expression>"/s, fn ->
+          DDL.execute_ddl({:create, @table, commands})
+        end
+      end
+    end
+
+    test "raises ArgumentError when the generated value isn't a string" do
+      commands = [{:add, :status, :string, [generated: :not_a_string]}]
+
+      assert_raise ArgumentError, ~r/:generated .* must be "ALIAS <expression>"/s, fn ->
+        DDL.execute_ddl({:create, @table, commands})
+      end
+    end
+
+    test "raises ArgumentError when combined with :alias" do
+      commands = [{:add, :status, :string, [generated: "ALIAS 'a'", alias: "'b'"]}]
+
+      assert_raise ArgumentError, ~r/can't combine :alias with :generated/, fn ->
+        DDL.execute_ddl({:create, @table, commands})
+      end
+    end
+
+    test "raises ArgumentError when combined with :default" do
+      commands = [{:add, :status, :string, [generated: "ALIAS 'a'", default: "'b'"]}]
+
+      assert_raise ArgumentError, ~r/can't combine :generated with :default/, fn ->
+        DDL.execute_ddl({:create, @table, commands})
+      end
+    end
+
+    test "raises ArgumentError when combined with an explicit null: true" do
+      commands = [{:add, :status, :string, [generated: "ALIAS 'a'", null: true]}]
+
+      assert_raise ArgumentError, ~r/can't combine :generated with null: true/, fn ->
+        DDL.execute_ddl({:create, @table, commands})
+      end
+    end
+  end
+
   describe "default engine" do
     @columns [{:add, :version, :bigint, [primary_key: true]}]
 

@@ -168,7 +168,10 @@ defmodule Ecto.Adapters.ClickHouse.Expression do
     )
   end
 
-  defp join_expr(%JoinExpr{qual: qual, ix: ix, on: %QueryExpr{expr: on_expr}}, sources, query) do
+  # Ecto < 3.15 stores `on` as a QueryExpr; 3.15+ uses a BooleanExpr (to
+  # carry subqueries). Both expose the condition under `:expr`, and the
+  # planner inlines any `%Ecto.SubQuery{}` into it before we get here.
+  defp join_expr(%JoinExpr{qual: qual, ix: ix, on: %{expr: on_expr}}, sources, query) do
     {source_sql, name, _schema} = elem(sources, ix)
 
     [
